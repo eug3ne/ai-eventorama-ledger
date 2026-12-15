@@ -1,0 +1,196 @@
+name: CI
+
+on:
+    push:
+        branches: [main, master, 0.x]
+    pull_request:
+
+permissions:
+    contents: read
+
+concurrency:
+    group: ${{ github.workflow }}-${{ github.ref }}
+    cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+    CARGO_TERM_COLOR: always
+    CARGO_INCREMENTAL: '0'
+
+jobs:
+    rust-fmt:
+        name: Rust formatting
+        runs-on: ubuntu-latest
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  persist-credentials: false
+
+            - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+              with:
+                  toolchain: 1.99.0
+                  components: rustfmt
+
+            - name: Check formatting
+              run: cargo fmt --all --check
+
+    rust-clippy:
+        name: Rust clippy
+        runs-on: ubuntu-latest
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  persist-credentials: false
+
+            - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+              with:
+                  toolchain: 1.99.0
+                  components: clippy
+
+            - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+              with:
+                  cache-on-failure: true
+
+            - name: Lint all targets
+              run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+    rust-test:
+        name: Rust tests
+        runs-on: ubuntu-latest
+        services:
+            postgres:
+                image: postgres:18.7-alpine3.25
+                env:
+                    POSTGRES_DB: agentledger
+                    POSTGRES_USER: postgres
+                    POSTGRES_PASSWORD: postgres
+                ports:
+                    - 5432:5432
+                options: >-
+                    --health-cmd "pg_isready -U postgres -d agentledger"
+                    --health-interval 5s
+                    --health-timeout 5s
+                    --health-retries 20
+        env:
+            DB_CONNECTION: postgres
+            DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/agentledger
+            SESSION_DRIVER: memory
+            CACHE_STORE: memory
+            QUEUE_CONNECTION: sync
+            WORKFLOW_STORE: memory
+            FEATURE_STORE: memory
+            BROADCAST_CONNECTION: discard
+            FILESYSTEM_DISK: local
+            MAIL_MAILER: log
+            SMS_SENDER: log
+            OTEL_SDK_DISABLED: 'true'
+            INERTIA_SSR: 'false'
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  persist-credentials: false
+
+            - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+              with:
+                  toolchain: 1.99.0
+
+            - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+              with:
+                  cache-on-failure: true
+
+            - name: Create testing environment
+              run: cp .env.testing.example .env.testing
+
+            - name: Run tests
+              run: cargo test --workspace --locked
+
+    frontend:
+        name: Frontend
+        runs-on: ubuntu-latest
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  persist-credentials: false
+
+            - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+              with:
+                  node-version-file: .nvmrc
+                  cache: npm
+
+            - name: Install dependencies
+              run: npm ci
+
+            - name: Lint and format
+              run: npm run check
+
+            - name: Typecheck
+              run: npm run types:check
+
+            - name: Test
+              run: npm test
+
+            - name: Build assets
+              run: npm run build
+
+    dependency-audit:
+        name: Dependency audits
+        runs-on: ubuntu-latest
+        permissions:
+            contents: read
+            checks: write
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  persist-credentials: false
+
+            - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+              with:
+                  node-version-file: .nvmrc
+
+            - name: Audit Rust dependencies
+              uses: rustsec/audit-check@69366f33c96575abad1ee0dba8212993eecbe998 # v2.0.0
+              with:
+                  token: ${{ github.token }}
+
+            - name: Audit npm dependencies
+              run: npm audit --audit-level=high
+
+    secret-scan:
+        name: Secret scanning
+        runs-on: ubuntu-latest
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  fetch-depth: 0
+                  persist-credentials: false
+
+            - name: Scan repository history with Gitleaks
+              run: docker run --rm --volume "$GITHUB_WORKSPACE:/repo" zricethezav/gitleaks:v8.30.1 git /repo
+
+    production-build:
+        name: Production Docker image
+        runs-on: ubuntu-latest
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  persist-credentials: false
+
+            - name: Build production image
+              run: docker build --file infrastructure/production/Dockerfile --tag agentledger:ci .
+
+            - name: Verify non-root runtime
+              run: test "$(docker run --rm --entrypoint id agentledger:ci --user)" = "10001"
+
+    compose-smoke:
+        name: Compose smoke test
+        runs-on: ubuntu-latest
+        timeout-minutes: 45
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  persist-credentials: false
+
+            - name: Check shell scripts
+              run: bash -n infrastructure/local/entrypoint.sh infrastructure/local/setup.sh infrastructure/ci/compose-smoke.sh
+
+            - name: Build and smoke-test the Compose stack
+              run: bash infrastructure/ci/compose-smoke.sh
