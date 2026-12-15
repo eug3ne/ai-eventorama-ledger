@@ -1,0 +1,173 @@
+name: agentledger
+
+# All default credentials in this file are disposable local-development values.
+x-app-environment: &app-environment
+    APP_NAME: agentledger
+    APP_ENV: local
+    APP_KEY: ${APP_KEY:-base64:MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=}
+    APP_DEBUG: 'true'
+    APP_URL: http://localhost:8000
+    LOG_CHANNEL: stderr
+    LOG_LEVEL: info
+    LOG_FORMAT: json
+    SERVER_HOST: 0.0.0.0
+    SERVER_PORT: '8000'
+    DB_CONNECTION: postgres
+    DATABASE_URL: postgres://${POSTGRES_USER:-agentledger}:${POSTGRES_PASSWORD:-agentledger}@postgres:5432/${POSTGRES_DB:-agentledger}
+    SESSION_DRIVER: database
+    SESSION_LIFETIME: '120'
+    SESSION_ENCRYPT: 'false'
+    CACHE_STORE: redis
+    QUEUE_CONNECTION: redis
+    WORKFLOW_STORE: database
+    REDIS_URL: redis://redis:6379
+    REDIS_DB: '0'
+    REDIS_CACHE_DB: '1'
+    REDIS_QUEUE_CONNECTION: default
+    REDIS_QUEUE: default
+    BROADCAST_CONNECTION: reverb
+    REVERB_APP_ID: agentledger
+    REVERB_APP_KEY: local-reverb-key
+    REVERB_APP_SECRET: local-reverb-secret
+    REVERB_SERVER_HOST: 0.0.0.0
+    REVERB_SERVER_PORT: '8080'
+    REVERB_HOST: localhost
+    REVERB_PORT: '8080'
+    REVERB_SCHEME: http
+    VITE_REVERB_APP_KEY: local-reverb-key
+    VITE_REVERB_HOST: localhost
+    VITE_REVERB_PORT: '8080'
+    VITE_REVERB_SCHEME: http
+    FILESYSTEM_DISK: s3
+    AWS_ACCESS_KEY_ID: ${MINIO_ROOT_USER:-agentledger}
+    AWS_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD:-agentledger-local-only}
+    AWS_DEFAULT_REGION: us-east-1
+    AWS_BUCKET: ${AWS_BUCKET:-agentledger}
+    AWS_ENDPOINT: http://minio:9000
+    AWS_URL: http://localhost:9000/${AWS_BUCKET:-agentledger}
+    AWS_USE_PATH_STYLE_ENDPOINT: 'true'
+    MAIL_MAILER: log
+    SMS_SENDER: log
+    OTEL_SERVICE_NAME: agentledger
+    OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4318
+    OTEL_SDK_DISABLED: 'false'
+    INERTIA_SSR: 'false'
+
+services:
+    app:
+        build:
+            context: .
+            dockerfile: infrastructure/local/Dockerfile
+        init: true
+        env_file:
+            - path: .env
+              required: false
+        environment: *app-environment
+        ports:
+            - '8000:8000'
+            - '8080:8080'
+            - '5173:5173'
+        volumes:
+            - .:/app
+            - app-target:/app/target
+            - app-node-modules:/app/node_modules
+            - cargo-registry:/usr/local/cargo/registry
+            - cargo-git:/usr/local/cargo/git
+        depends_on:
+            postgres:
+                condition: service_healthy
+            redis:
+                condition: service_healthy
+            minio-init:
+                condition: service_completed_successfully
+            jaeger:
+                condition: service_started
+        healthcheck:
+            test: ['CMD', 'curl', '--fail', '--silent', '--show-error', 'http://127.0.0.1:8000/up']
+            interval: 10s
+            timeout: 5s
+            retries: 30
+            start_period: 600s
+        stop_grace_period: 30s
+
+    postgres:
+        image: postgres:18.7-alpine3.25
+        restart: unless-stopped
+        environment:
+            POSTGRES_DB: ${POSTGRES_DB:-agentledger}
+            POSTGRES_USER: ${POSTGRES_USER:-agentledger}
+            POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-agentledger}
+        volumes:
+            - postgres-data:/var/lib/postgresql
+        healthcheck:
+            test: ['CMD-SHELL', 'pg_isready -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"']
+            interval: 5s
+            timeout: 5s
+            retries: 20
+
+    redis:
+        image: redis:8.4.10-alpine3.22
+        restart: unless-stopped
+        command: ['redis-server', '--appendonly', 'yes']
+        volumes:
+            - redis-data:/data
+        healthcheck:
+            test: ['CMD', 'redis-cli', 'ping']
+            interval: 5s
+            timeout: 3s
+            retries: 20
+
+    minio:
+        build:
+            context: infrastructure/minio
+        restart: unless-stopped
+        command: ['server', '/data', '--console-address', ':9001']
+        environment:
+            MINIO_ROOT_USER: ${MINIO_ROOT_USER:-agentledger}
+            MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-agentledger-local-only}
+        ports:
+            - '9000:9000'
+            - '9001:9001'
+        volumes:
+            - minio-data:/data
+        healthcheck:
+            test: ['CMD', 'wget', '-q', '-O', '/dev/null', 'http://127.0.0.1:9000/minio/health/live']
+            interval: 5s
+            timeout: 5s
+            retries: 20
+
+    minio-init:
+        image: amazon/aws-cli:2.32.16
+        restart: 'no'
+        environment:
+            AWS_ACCESS_KEY_ID: ${MINIO_ROOT_USER:-agentledger}
+            AWS_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD:-agentledger-local-only}
+            AWS_DEFAULT_REGION: us-east-1
+            AWS_BUCKET: ${AWS_BUCKET:-agentledger}
+            AWS_PAGER: ''
+        depends_on:
+            minio:
+                condition: service_healthy
+        entrypoint: ['/bin/sh', '-c']
+        command:
+            - |
+                aws --endpoint-url http://minio:9000 s3api head-bucket --bucket "$${AWS_BUCKET}" 2>/dev/null ||
+                    aws --endpoint-url http://minio:9000 s3 mb "s3://$${AWS_BUCKET}"
+
+    jaeger:
+        image: jaegertracing/jaeger:2.23.0
+        restart: unless-stopped
+        environment:
+            COLLECTOR_OTLP_ENABLED: 'true'
+        ports:
+            - '16686:16686'
+            - '4318:4318'
+
+volumes:
+    app-target:
+    app-node-modules:
+    cargo-registry:
+    cargo-git:
+    postgres-data:
+    redis-data:
+    minio-data:

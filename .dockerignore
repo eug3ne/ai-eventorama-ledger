@@ -1,0 +1,15 @@
+.git
+.github
+.agents
+.openidea
+.env
+.env.*
+node_modules
+target
+bootstrap/ssr
+public/build
+public/hot
+storage/framework/sessions
+storage/logs
+*.log
+.DS_Store
