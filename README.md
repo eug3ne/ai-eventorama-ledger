@@ -1,6 +1,184 @@
-# AgentLedger
 
-Phase 1 provides the Laravel Rust, Vue 3, PostgreSQL, and local development foundation. It does not include the AgentLedger business domain.
+## Getting started
+
+This README describes the product and its operating models. It is not
+yet a complete installation guide.
+
+For implementation, deployment, configuration, API usage, SDK
+installation, and contribution instructions, consult the relevant
+project documentation as those components become available.
+
+## How it works
+At a high level, an AgentLedger integration follows this flow:
+
+1.  **Register the agent.** Create an agent identity and associate it
+    with an organization, version, capabilities, and public-key
+    credentials.
+2.  **Capture activity.** An SDK, collector, or integration submits
+    structured events from the agent runtime or the systems through
+    which it acts.
+3.  **Create evidence.** AgentLedger canonicalizes the event
+    representation, calculates cryptographic digests, and validates or
+    creates the relevant signatures and attestations.
+4.  **Build a verifiable history.** Events are linked and periodically
+    aggregated into Merkle structures and signed checkpoints.
+5.  **Witness and anchor.** Depending on the deployment, checkpoints can
+    be witnessed by independent operators and anchored to a supported
+    blockchain.
+6.  **Verify independently.** An auditor, customer, or external
+    application checks the event, signatures, proofs, checkpoint, and
+    anchor using verification data rather than relying solely on the
+    original database.
+
+### Conceptual architecture
+
+``` text
+AI agents, applications and agent frameworks
+                  |
+           SDKs / Collectors
+                  |
+          AgentLedger API
+                  |
+       Identity and Event Registry
+                  |
+       Evidence and Signing Layer
+                  |
+      Hash-linked Events / Merkle Trees
+                  |
+         Signed Checkpoints
+             /       \
+      Witnesses     Chain Adapters
+             \       /
+          Verification Layer
+                  |
+       Explorer / Audit / API
+```
+
+This is a conceptual view. The actual deployment may combine components
+or run them as separate processes depending on scale and operational
+requirements.
+
+## Trust and data boundaries
+
+AgentLedger is intended to make evidence verifiable without requiring
+every participant to trust one central operator. That goal depends on
+how data is collected, signed, witnessed, stored, and verified.
+
+A few distinctions are important:
+
+-   **Integrity is not truth:** A valid signature proves that a key
+    signed content; it does not prove that the content accurately
+    describes reality.
+-   **Collection boundaries matter:** AgentLedger cannot prove that an
+    event was never omitted before it entered the collection boundary.
+    Instrumentation, independent collectors, sequence progression, and
+    witnessed checkpoints can reduce or expose omission risks.
+-   **Sensitive payloads need not be public:** Private prompts, personal
+    data, credentials, and confidential business content should not be
+    placed on-chain. Store only the minimum necessary evidence and use
+    digests or selective disclosure where appropriate.
+-   **Anchoring is not the same as finality:** An event may be accepted
+    and durably stored before its checkpoint is anchored or the
+    blockchain transaction reaches finality. These statuses should be
+    visible and distinct.
+-   **Independent operation matters:** A network with multiple nodes
+    controlled by one operator is not equivalent to independent
+    verification by multiple organizations.
+
+AgentLedger should not capture private model chain-of-thought.
+Integrations should record action metadata and evidence appropriate to
+the audit purpose, not hidden reasoning traces.
+
+## Technology direction
+
+The current implementation direction is:
+
+  -----------------------------------------------------------------------
+  Area                                Technology direction
+  ----------------------------------- -----------------------------------
+  Backend framework                   Laravel Rust
+
+  Primary language                    Rust
+
+  Frontend                            Vue 3 and TypeScript
+
+  Database                            PostgreSQL
+
+  Distributed processing and          Selected according to framework
+  supporting services                 compatibility and deployment needs
+
+  Cryptography                        Canonical serialization, SHA-256,
+                                      Ed25519 signatures, Merkle proofs
+
+  Blockchain                          Chain-agnostic adapter
+                                      architecture; initial
+                                      EVM-compatible integration
+
+  Development model                   Open-source first
+
+  Deployment                          Self-hosted, managed cloud PaaS,
+                                      and hybrid
+  -----------------------------------------------------------------------
+
+Technology choices are implementation details; the product's core
+invariant remains independently verifiable, tamper-evident AI agent
+action records.
+
+## Who AgentLedger is for
+
+-   **AI agent developers** who want to provide evidence of agent
+    activity to customers and partners.
+-   **Enterprises** that need auditable records of autonomous systems
+    operating across internal and external services.
+-   **AI platforms and SaaS providers** that want to embed
+    accountability and verification into their products.
+-   **Auditors and compliance teams** that need evidence they can
+    independently inspect and verify.
+-   **Infrastructure operators and open-source contributors** building
+    decentralized verification and witness services.
+
+## Project status and roadmap
+
+AgentLedger is organized into three implementation phases:
+
+1.  **Base layer --- scaffolding and packages:** Establish the Laravel
+    Rust foundation, application structure, shared contracts, database
+    connectivity, frontend integration, developer tooling, and CI.
+2.  **Business layer --- domain packages:** Implement agent identity,
+    event capture, cryptographic evidence, independent verification,
+    policy and approvals, blockchain anchoring, explorer capabilities,
+    and developer APIs.
+3.  **Infrastructure layer --- production operations:** Add production
+    scaling, resilience, key-management hardening, independent
+    witnesses, observability, security controls, disaster recovery, and
+    deployment automation.
+
+The detailed phase requirements and acceptance criteria are maintained
+in the separate phase PRDs.
+
+## Design goals
+
+AgentLedger aims to be:
+
+-   **Open:** Designed for open-source development, inspection, and
+    extension.
+-   **Portable:** Deployable in customer-controlled environments or as a
+    managed service.
+-   **Interoperable:** Integrable with different agent runtimes,
+    applications, and blockchain networks.
+-   **Verifiable:** Able to produce evidence that independent clients
+    can check.
+-   **Modular:** Organized into domain packages with clear boundaries.
+-   **Privacy-conscious:** Focused on verifiable evidence rather than
+    indiscriminate collection of sensitive payloads.
+-   **Resilient:** Able to accept and preserve events even when external
+    anchoring services are temporarily unavailable.
+
+# Eventorama AgentLedger
+
+Phase 1 provides the Scaffolding, Framework Foundation and Packages with Laravel Rust, Vue 3, PostgreSQL, and local development foundation.
+
+Phase 2 will include the business domain.
 
 ## Developer documentation
 
@@ -325,181 +503,7 @@ integrations in use.
 
 ------------------------------------------------------------------------
 
-## How it works
 
-At a high level, an AgentLedger integration follows this flow:
-
-1.  **Register the agent.** Create an agent identity and associate it
-    with an organization, version, capabilities, and public-key
-    credentials.
-2.  **Capture activity.** An SDK, collector, or integration submits
-    structured events from the agent runtime or the systems through
-    which it acts.
-3.  **Create evidence.** AgentLedger canonicalizes the event
-    representation, calculates cryptographic digests, and validates or
-    creates the relevant signatures and attestations.
-4.  **Build a verifiable history.** Events are linked and periodically
-    aggregated into Merkle structures and signed checkpoints.
-5.  **Witness and anchor.** Depending on the deployment, checkpoints can
-    be witnessed by independent operators and anchored to a supported
-    blockchain.
-6.  **Verify independently.** An auditor, customer, or external
-    application checks the event, signatures, proofs, checkpoint, and
-    anchor using verification data rather than relying solely on the
-    original database.
-
-### Conceptual architecture
-
-``` text
-AI agents, applications and agent frameworks
-                  |
-           SDKs / Collectors
-                  |
-          AgentLedger API
-                  |
-       Identity and Event Registry
-                  |
-       Evidence and Signing Layer
-                  |
-      Hash-linked Events / Merkle Trees
-                  |
-         Signed Checkpoints
-             /       \
-      Witnesses     Chain Adapters
-             \       /
-          Verification Layer
-                  |
-       Explorer / Audit / API
-```
-
-This is a conceptual view. The actual deployment may combine components
-or run them as separate processes depending on scale and operational
-requirements.
-
-## Trust and data boundaries
-
-AgentLedger is intended to make evidence verifiable without requiring
-every participant to trust one central operator. That goal depends on
-how data is collected, signed, witnessed, stored, and verified.
-
-A few distinctions are important:
-
--   **Integrity is not truth:** A valid signature proves that a key
-    signed content; it does not prove that the content accurately
-    describes reality.
--   **Collection boundaries matter:** AgentLedger cannot prove that an
-    event was never omitted before it entered the collection boundary.
-    Instrumentation, independent collectors, sequence progression, and
-    witnessed checkpoints can reduce or expose omission risks.
--   **Sensitive payloads need not be public:** Private prompts, personal
-    data, credentials, and confidential business content should not be
-    placed on-chain. Store only the minimum necessary evidence and use
-    digests or selective disclosure where appropriate.
--   **Anchoring is not the same as finality:** An event may be accepted
-    and durably stored before its checkpoint is anchored or the
-    blockchain transaction reaches finality. These statuses should be
-    visible and distinct.
--   **Independent operation matters:** A network with multiple nodes
-    controlled by one operator is not equivalent to independent
-    verification by multiple organizations.
-
-AgentLedger should not capture private model chain-of-thought.
-Integrations should record action metadata and evidence appropriate to
-the audit purpose, not hidden reasoning traces.
-
-## Technology direction
-
-The current implementation direction is:
-
-  -----------------------------------------------------------------------
-  Area                                Technology direction
-  ----------------------------------- -----------------------------------
-  Backend framework                   Laravel Rust
-
-  Primary language                    Rust
-
-  Frontend                            Vue 3 and TypeScript
-
-  Database                            PostgreSQL
-
-  Distributed processing and          Selected according to framework
-  supporting services                 compatibility and deployment needs
-
-  Cryptography                        Canonical serialization, SHA-256,
-                                      Ed25519 signatures, Merkle proofs
-
-  Blockchain                          Chain-agnostic adapter
-                                      architecture; initial
-                                      EVM-compatible integration
-
-  Development model                   Open-source first
-
-  Deployment                          Self-hosted, managed cloud PaaS,
-                                      and hybrid
-  -----------------------------------------------------------------------
-
-Technology choices are implementation details; the product's core
-invariant remains independently verifiable, tamper-evident AI agent
-action records.
-
-## Who AgentLedger is for
-
--   **AI agent developers** who want to provide evidence of agent
-    activity to customers and partners.
--   **Enterprises** that need auditable records of autonomous systems
-    operating across internal and external services.
--   **AI platforms and SaaS providers** that want to embed
-    accountability and verification into their products.
--   **Auditors and compliance teams** that need evidence they can
-    independently inspect and verify.
--   **Infrastructure operators and open-source contributors** building
-    decentralized verification and witness services.
-
-## Project status and roadmap
-
-AgentLedger is organized into three implementation phases:
-
-1.  **Base layer --- scaffolding and packages:** Establish the Laravel
-    Rust foundation, application structure, shared contracts, database
-    connectivity, frontend integration, developer tooling, and CI.
-2.  **Business layer --- domain packages:** Implement agent identity,
-    event capture, cryptographic evidence, independent verification,
-    policy and approvals, blockchain anchoring, explorer capabilities,
-    and developer APIs.
-3.  **Infrastructure layer --- production operations:** Add production
-    scaling, resilience, key-management hardening, independent
-    witnesses, observability, security controls, disaster recovery, and
-    deployment automation.
-
-The detailed phase requirements and acceptance criteria are maintained
-in the separate phase PRDs.
-
-## Design goals
-
-AgentLedger aims to be:
-
--   **Open:** Designed for open-source development, inspection, and
-    extension.
--   **Portable:** Deployable in customer-controlled environments or as a
-    managed service.
--   **Interoperable:** Integrable with different agent runtimes,
-    applications, and blockchain networks.
--   **Verifiable:** Able to produce evidence that independent clients
-    can check.
--   **Modular:** Organized into domain packages with clear boundaries.
--   **Privacy-conscious:** Focused on verifiable evidence rather than
-    indiscriminate collection of sensitive payloads.
--   **Resilient:** Able to accept and preserve events even when external
-    anchoring services are temporarily unavailable.
-
-## Getting started
-
-This README describes the product and its operating models. It is not
-yet a complete installation guide.
-
-For implementation, deployment, configuration, API usage, SDK
-installation, and contribution instructions, consult the relevant
-project documentation as those components become available.
 
 ## Contributing
 
